@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>kimkistro-lab Games</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans KR", sans-serif;
+    background: radial-gradient(circle at 20% 0%, #1b1f3a 0%, #0a0b12 55%, #05060a 100%);
+    color: #e8eaf2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 48px 20px 64px;
+  }
+  header { text-align: center; margin-bottom: 36px; }
+  h1 { font-size: clamp(1.6rem, 4vw, 2.4rem); margin: 0 0 8px; letter-spacing: 0.02em; }
+  header p { margin: 0; color: #9aa0b8; font-size: 0.95rem; }
+  main {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 24px;
+    width: 100%;
+    max-width: 920px;
+  }
+  a.card {
+    display: flex;
+    flex-direction: column;
+    text-decoration: none;
+    color: inherit;
+    background: #141726;
+    border: 1px solid #262b45;
+    border-radius: 16px;
+    overflow: hidden;
+    transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  a.card:hover, a.card:focus-visible {
+    transform: translateY(-3px);
+    border-color: #5b6cff;
+    box-shadow: 0 10px 30px rgba(60, 80, 255, 0.25);
+    outline: none;
+  }
+  .cover {
+    aspect-ratio: 630 / 500;
+    width: 100%;
+    object-fit: cover;
+    background: #0d0f19;
+    display: block;
+  }
+  .body { padding: 18px 20px 22px; }
+  .body h2 { margin: 0 0 4px; font-size: 1.25rem; }
+  .body .kr { color: #9aa0b8; font-size: 0.88rem; margin: 0 0 10px; }
+  .body p { margin: 0; color: #c4c8da; font-size: 0.92rem; line-height: 1.5; }
+  .play { margin-top: 14px; color: #8f9bff; font-weight: 600; font-size: 0.95rem; }
+  footer { margin-top: 44px; color: #6b7188; font-size: 0.8rem; text-align: center; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>kimkistro-lab Games</h1>
+    <p>HTML5 3D web games — play in your browser</p>
+  </header>
+  <main>
+    <a class="card" href="./dawn-rest-stop/">
+      <img class="cover" src="./dawn-rest-stop/cover.png" alt="Dawn Rest Stop cover">
+      <div class="body">
+        <h2>Dawn Rest Stop</h2>
+        <p class="kr">새벽휴게소</p>
+        <p>A late-night highway rest stop, driving through the dark until dawn.</p>
+        <div class="play">Play now →</div>
+      </div>
+    </a>
+    <a class="card" href="./chaos-rush/">
+      <img class="cover" src="./chaos-rush/cover.png" alt="Chaos Rush cover">
+      <div class="body">
+        <h2>Chaos Rush</h2>
+        <p class="kr">난세돌격</p>
+        <p>An action-packed 3D rush through a world in turmoil.</p>
+        <div class="play">Play now →</div>
+      </div>
+    </a>
+  </main>
+  <footer>© kimkistro-lab</footer>
+</body>
+</html>

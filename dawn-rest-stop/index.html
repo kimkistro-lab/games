@@ -2573,6 +2573,7 @@ button:focus-visible{outline:3px solid var(--y);outline-offset:2px}
 .lg{display:flex;border:1.5px solid #f7f7f070;border-radius:9px;overflow:hidden;background:#0a0e12b8}.lg button{min-width:46px;min-height:40px;font:17px/1 var(--hd);color:#c8d2d6}.lg button+button{border-left:1.5px solid #f7f7f070}.lg button[aria-pressed=true]{background:var(--y);color:#1a1408}
 #title .lg{position:absolute;right:max(14px,env(safe-area-inset-right));top:max(14px,env(safe-area-inset-top))}#ps .bx{position:relative}#ps .lg{position:absolute;right:18px;top:17px}#ps h2{padding-right:112px;min-height:46px}
 .bt.ad{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;margin-top:12px;padding:8px 12px;font-size:18px;line-height:1.2;background:linear-gradient(#ffd65a,#f0ae1a)!important;color:#221803;border-color:#fff3c8;word-break:keep-all}.ad::before{content:'';flex:none;width:20px;height:20px;background:currentColor;clip-path:polygon(0 0,100% 50%,0 100%);transform:scale(.72)}
+html.no-ads .ad{display:none!important}
 #sup2{position:absolute;left:14px;top:172px;display:none;align-items:center;gap:6px;max-width:172px;min-height:44px;padding:6px 11px 6px 8px;border-radius:9px;background:#f0b426f0;color:#221803;font:14.5px/1.2 var(--hd);text-align:left;word-break:keep-all;box-shadow:0 2px 9px #0008}#sup2.on{display:flex}#sup2::before{width:15px;height:15px}
 #adm{position:fixed;inset:0;z-index:90;display:none;place-items:center;background:#05080cf2;text-align:center}#adm.on{display:grid}#adm div{display:grid;gap:14px;justify-items:center;width:min(340px,86vw);padding:30px 20px;border:2px dashed #f7f7f060;border-radius:14px}#adm small{font-size:14px;color:#b8c4cc}#adm b{font:27px/1.15 var(--hd)}#adm i{font:normal 74px/1 var(--hd);color:var(--y)}#adm .bt{padding:0 22px;font-size:17px;min-height:46px}
 #adn{position:fixed;left:50%;bottom:9vh;transform:translateX(-50%);z-index:91;max-width:88vw;padding:10px 16px;border-radius:9px;background:#0a0e12f2;border:1.5px solid #f7f7f050;font-size:15px;opacity:0;pointer-events:none;transition:opacity .25s}#adn.on{opacity:1}
@@ -2732,16 +2733,25 @@ function gait(o,ph,sp,mx,mz,limp=0,lift=.13){const st=clamp(sp*.36,.1,.95),duty=
    · AdMob (앱으로 감쌀 때): 전면·보상형 광고를 띄우고 닫힐 때 끝나는 Promise 를 같은 자리에 넣습니다.
    ═══════════════════════════════════════════════════════════════ */
 const AD_HOOK={
- mock:true,provider:null,cooldown:120000,timeout:90000,last:Date.now(),busy:0,
+ // 기본값: 실제 SDK(provider)가 없고 mock 도 꺼져 있어 일반 플레이어에게는 시험 광고 화면과 광고 버튼이 보이지 않는다.
+ // 나중에 AD_HOOK.provider 를 채우면(또는 AD_HOOK.mock=true) 광고 버튼이 자동으로 다시 보인다.
+ _mock:false,_provider:null,cooldown:120000,timeout:90000,last:Date.now(),busy:0,
+ get mock(){return this._mock},set mock(v){this._mock=!!v;this.sync()},
+ get provider(){return this._provider},set provider(v){this._provider=v||null;this.sync()},
+ available(){return !!(this._provider||this._mock)},
+ // 광고를 쓸 수 없을 때는 html.no-ads 규칙이 모든 광고 버튼(.ad)을 display:none!important 로 숨긴다
+ sync(){if(typeof document!=='undefined'&&document.documentElement)document.documentElement.classList.toggle('no-ads',!this.available())},
  showInterstitial(reason,onDone){
   if(this.busy)return;
-  if(Date.now()-this.last<this.cooldown||!this.mock&&!this.provider)return onDone&&onDone();
+  if(!this.available())return onDone&&onDone();
+  if(Date.now()-this.last<this.cooldown)return onDone&&onDone();
   this.run('interstitial',reason,()=>onDone&&onDone())},
  showRewarded(rewardId,onReward,onClose){
   if(this.busy)return;
+  if(!this.available())return onClose&&onClose(false);
   this.run('rewarded',rewardId,ok=>{if(ok)onReward&&onReward();else this.note(t('page.40'));onClose&&onClose(ok)})},
  // 한 번만 끝나고, 실패하거나 응답이 없어도 반드시 게임으로 돌아온다
- async run(kind,id,fin){this.begin();let ok=false,tm;try{ok=await Promise.race([this.mock?this.test(kind,id):this.provider[kind](id),new Promise(r=>tm=setTimeout(()=>r(false),this.timeout))])}catch(e){}clearTimeout(tm);this.last=Date.now();this.end();fin(ok===true)},
+ async run(kind,id,fin){this.begin();let ok=false,tm;try{const p=this._provider?this._provider[kind](id):this.test(kind,id);ok=await Promise.race([p,new Promise(r=>tm=setTimeout(()=>r(false),this.timeout))])}catch(e){}clearTimeout(tm);this.last=Date.now();this.end();fin(ok===true)},
  begin(){this.busy=1;Snd.mute(1);if(window.app){for(const k in app.in)if(typeof app.in[k]==='number')app.in[k]=0}},
  end(){this.busy=0;Snd.mute(0)},
  note(s){const e=$('adn');e.textContent=s;e.className='on';clearTimeout(this.nt);this.nt=setTimeout(()=>e.className='',2600)},
@@ -2749,7 +2759,7 @@ const AD_HOOK={
  test(kind,id){return new Promise(r=>{const e=$('adm'),x=$('adx'),rw=kind==='rewarded',f=v=>{clearInterval(iv);x.onclick=null;e.className='';r(v)};let n=2;
   const sh=()=>{$('adc').textContent=n};$('adt').textContent=rw?t('page.41'):t('page.42');$('adk').textContent=t('page.43',(id));x.style.display=rw?'':'none';x.onclick=()=>f(false);sh();e.className='on';const iv=setInterval(()=>{if(--n>0)sh();else f(true)},1000)})}
 };
-window.AD_HOOK=AD_HOOK;
+window.AD_HOOK=AD_HOOK;AD_HOOK.sync();
 // ───────── 한 가지 재질로 그리는 세상 ─────────
 // aM: 종류, 거칠기, 금속, 빛(양수: 전기 필요, 음수: 늘 켜짐)  aC: 1 지붕·앞벽(안에 있으면 걷힌다)
 // 종류 0 칠 1 젖은 아스팔트 2 콘크리트 3 타일 4 칠한 철판·녹 5 나무 6 풀 7 유리

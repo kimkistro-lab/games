@@ -2479,6 +2479,7 @@ button:focus-visible{outline:3px solid var(--y);outline-offset:3px}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition:none!important}}
 </style></head><body>
 <canvas id="cv"></canvas>
+<div id="errbar" role="status" aria-live="polite"></div>
 <style>
 #load{position:fixed;inset:0;display:none;place-content:center;justify-items:center;gap:16px;background:#070b11;z-index:20}#load.on{display:grid}#load b{font:46px/1 var(--hd)}#load div{width:min(260px,70vw);height:6px;background:#22303a}#lb{display:block;height:100%;background:var(--y);transform:scaleX(0);transform-origin:0 50%}#load p{margin:0;color:#b8c4cc}
 #title{position:fixed;inset:0;display:none;flex-direction:column;justify-content:flex-end;padding:24px 22px max(30px,env(safe-area-inset-bottom));background:linear-gradient(#0000 45%,#05080ccc 78%)}#title.on{display:flex}
@@ -2609,6 +2610,9 @@ html[lang=en] .pk.tm b{white-space:normal;line-height:1.08;letter-spacing:-.01em
 html[lang=en] #slst span{grid-template-columns:52px 1fr}html[lang=en] .rb span{font-size:11px}html[lang=en] .tb b{font-size:15px;letter-spacing:-.02em}html[lang=en] .pk.th b{white-space:normal;font-size:16px;line-height:1.05}html[lang] *{word-break:keep-all;overflow-wrap:break-word}#hud:has(#say.on) #hint{opacity:0}
 @media(min-width:900px) and (min-height:521px){#sup2{top:222px;max-width:200px;font-size:16px}}
 @media(orientation:portrait){#hud:has(#say.on) #sup2{display:none}#sup2{top:auto;bottom:296px;max-width:50vw}}
+/* 오류 한 줄 알림 */
+#errbar{position:fixed;left:0;right:0;bottom:0;z-index:99;display:none;padding:3px 10px calc(3px + env(safe-area-inset-bottom));background:rgba(22,4,4,.9);color:#ffd9d2;font:11.5px/1.4 ui-monospace,Menlo,Consolas,monospace;letter-spacing:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;user-select:text;-webkit-user-select:text;cursor:text}
+#errbar.on{display:block}
 </style>
 <script>I18N.set(I18N.lang);I18N.dom(document.body)</script>
 <script>console.warn('Scripts "build/three.js" and "build/three.min.js" are deprecated with r150+, and will be removed with r160. Please use ES Modules or alternatives: https://threejs.org/docs/index.html#manual/en/introduction/Installation'),
@@ -2630,6 +2634,14 @@ const srand=s=>()=>{s=s+0x6d2b79f5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul
 const V3=THREE.Vector3,Q4=THREE.Quaternion;
 const LS={k:'dawn-stop',get(){try{return JSON.parse(localStorage.getItem(this.k))||{}}catch(e){return{}}},set(){try{localStorage.setItem(this.k,JSON.stringify(OPT))}catch(e){}}};
 const OPT=Object.assign({q:1,vol:.8,shake:1,vib:1,diff:1,best:0,wins:0,hint:1},LS.get());
+// ?direct=1 이면 화질과 상관없이 후처리 없이 바로 그린다
+const QDIRECT=/[?&]direct(?:=(?:1|true))?(?:&|$)/.test(location.search);
+// 치명적 오류가 나면 화면 맨 아래 한 줄로 요약해 보여 준다(복사 가능)
+function errNote(m){try{const el=document.getElementById('errbar');if(!el)return;m=String(m||'Error').replace(/\s+/g,' ').trim().slice(0,220);if(!m)return;const L=errNote.L=errNote.L||[];if(L.indexOf(m)>=0)return;L.push(m);el.title=L.join('\n');el.textContent='\u26a0 '+L.join(' \u00b7 ');el.classList.add('on')}catch(e){}}
+addEventListener('error',e=>{const t=e&&(e.message||(e.error&&e.error.message));if(!t)return;const f=e.filename?String(e.filename).split('/').pop():'';errNote(t+(f?' ('+f+':'+(e.lineno||0)+(e.colno?':'+e.colno:'')+')':''))});
+addEventListener('unhandledrejection',e=>{const r=e&&e.reason;errNote('Promise: '+(r&&(r.message?r.message+(r.stack?' \u2014 '+r.stack:''):r.stack)||String(r)))});
+{const el=document.getElementById('errbar');if(el)el.addEventListener('click',()=>{try{const r=document.createRange();r.selectNodeContents(el);const g=getSelection();g.removeAllRanges();g.addRange(r)}catch(e){}})}
+if(QDIRECT)console.info('Dawn Rest Stop: direct render forced by ?direct=1');
 // 이어 붙여도 이음매가 없는 잡음 텍스처: r 큰 얼룩, g 세포 무늬, b 고운 알갱이, a 긁힘
 function noiseTex(){const N=256,d=new Uint8Array(N*N*4),r=srand(7),lat=[];for(let o=0;o<6;o++){const n=4<<o,a=new Float32Array(n*n);for(let i=0;i<n*n;i++)a[i]=r();lat.push([n,a])}
   const val=(o,x,y)=>{const [n,a]=lat[o],fx=x*n,fy=y*n,x0=Math.floor(fx),y0=Math.floor(fy);let u=fx-x0,v=fy-y0;u=u*u*(3-2*u);v=v*v*(3-2*v);const g=(i,j)=>a[(j+n)%n*n+(i+n)%n];return lerp(lerp(g(x0,y0),g(x0+1,y0),u),lerp(g(x0,y0+1),g(x0+1,y0+1),u),v)};
@@ -3429,6 +3441,8 @@ class Post{constructor(r){this.r=r;this.q=new THREE.Mesh(new THREE.PlaneGeometry
  // 그래픽카드가 못 만드는 버퍼는 단계를 낮춰 다시 만든다: HalfFloat → 8비트, 깊이 텍스처 있음 → 없음
  // samples 와 depthTexture 는 함께 쓰지 않는다(일부 기기에서 화면이 비는 원인). 계단 현상은 마지막 단계의 AA 가 맡는다
  size(w,h,hi){w=Math.max(2,w);h=Math.max(2,h);const r=this.r;this.hf=r.capabilities.isWebGL2&&r.extensions.has('EXT_color_buffer_float');
+  // Low Quality(혹은 ?direct=1)면 후처리 버퍼를 아예 만들지 않는다
+  if(OPT.q===0||QDIRECT){if(this.T){for(const t of this.T){t.depthTexture&&t.depthTexture.dispose();t.dispose()}this.T=[]}r.setRenderTarget(null);this.n=0;const f=this.fin.uniforms;f.shp.value=0;f.asp.value=w/h;f.px.value.set(1/w,1/h);return}
   const L=[];for(const hf of this.hf?[1,0]:[0])for(const hq of hi&&r.capabilities.isWebGL2?[1,0]:[0])L.push([hf,hq]);
   let ok=false;for(const [hf,hq] of L){this.make(w,h,hf?THREE.HalfFloatType:THREE.UnsignedByteType,hq);if(ok=this.T.every(t=>fboOK(r,t)))break}
   r.setRenderTarget(null);if(!ok)this.fail('framebuffer');this.n=0;const f=this.fin.uniforms;f.shp.value=this.hq?1:0;f.asp.value=w/h;f.px.value.set(1/w,1/h)}
@@ -3439,7 +3453,10 @@ class Post{constructor(r){this.r=r;this.q=new THREE.Mesh(new THREE.PlaneGeometry
  direct(s,c){const r=this.r;r.setRenderTarget(null);r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=1.5;U.uRk.value=0;r.render(s,c)}
  // 화면 세 줄을 읽어 가장 밝은 값을 얻는다
  peak(){const g=this.r.getContext(),W=g.drawingBufferWidth,H=g.drawingBufferHeight,b=this.pb&&this.pb.length===W*4?this.pb:this.pb=new Uint8Array(W*4);let m=0;for(const y of[.3,.5,.7]){g.readPixels(0,H*y|0,W,1,g.RGBA,g.UNSIGNED_BYTE,b);for(let i=0;i<b.length;i+=4)m=Math.max(m,b[i],b[i+1],b[i+2])}return m}
- render(s,c){const r=this.r,g=r.getContext(),el=r.domElement,fd=this.fin.uniforms.fade.value;
+ render(s,c){const r=this.r,el=r.domElement,fd=this.fin.uniforms.fade.value;
+  // Low Quality(OPT.q===0) 또는 고장·?direct=1 이면 후처리를 건너뛰고 장면을 화면에 바로 그린다
+  if(OPT.q===0||this.bad||QDIRECT){this.direct(s,c);if(this.fo!==fd)el.style.opacity=this.fo=fd;return}
+  const g=r.getContext();
   if(!this.bad){const n=++this.n,ck=n===2||n===8||n===30||n===90||n%900===0;
    try{if(ck)for(let i=0;i<9&&g.getError();i++);this.draw(s,c);
     if(ck&&!g.isContextLost()){let e,x=0;for(let i=0;i<9&&(e=g.getError());i++)if(e===g.INVALID_FRAMEBUFFER_OPERATION)x=1;
@@ -3500,10 +3517,10 @@ Object.assign(ICO,{bus:'<path d="M3 4h18v13H3z"/><path d="M5 6.500h6v4.500H5zM13
 const ICP=['bus','anchor','school'],ICN=['rain','snow','fog','sun'],ICH=['cap','chef','box','badge'];
 // ───────── 바닥 반사: 바닥 아래에서 거꾸로 본 장면을 작게 그려 웅덩이에 비춘다 ─────────
 class Mirror{constructor(r){this.r=r;this.c=new THREE.PerspectiveCamera();this.n=0;this.e=new THREE.DataTexture(new Uint8Array([0,0,0,255]),1,1);this.e.needsUpdate=true;U.uRf.value=this.e;this.p=new THREE.Plane();this.v4=new THREE.Vector4();this.q=new THREE.Vector4()}
- size(w,h,q){if(this.t)this.t.dispose();this.on=q>0&&!(window.app&&app.nm&&q<2);this.ev=q>1?1:2;const k=q>1?.5:.36,r=this.r,mk=hf=>this.t=new THREE.WebGLRenderTarget(Math.max(8,w*k|0),Math.max(8,h*k|0),{type:hf?THREE.HalfFloatType:THREE.UnsignedByteType,minFilter:hf?THREE.LinearMipmapLinearFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,generateMipmaps:!!hf});
+ size(w,h,q){if(this.t){this.t.dispose();this.t=null}this.on=q>0&&!QDIRECT&&!(window.app&&app.nm&&q<2);this.ev=q>1?1:2;U.uRk.value=0;U.uRf.value=this.e;if(!this.on)return;const k=q>1?.5:.36,r=this.r,mk=hf=>this.t=new THREE.WebGLRenderTarget(Math.max(8,w*k|0),Math.max(8,h*k|0),{type:hf?THREE.HalfFloatType:THREE.UnsignedByteType,minFilter:hf?THREE.LinearMipmapLinearFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,generateMipmaps:!!hf});
   // HalfFloat 을 못 쓰면 8비트에 밉맵 없이. 그래도 안 되면 바닥 반사만 끈다
   const hf=r.capabilities.isWebGL2&&r.extensions.has('EXT_color_buffer_float');mk(hf);if(!fboOK(r,this.t)){this.t.dispose();mk(false);if(!fboOK(r,this.t))this.on=false}r.setRenderTarget(null);U.uRk.value=0;U.uRf.value=this.e}
- render(s,cam,hide,want){if(!this.on||!want||app.post.bad){U.uRk.value=0;return}if(this.n++%this.ev&&U.uRk.value)return;const c=this.c,r=this.r;cam.updateMatrixWorld();const P=new V3().setFromMatrixPosition(cam.matrixWorld),T=new V3(0,0,-1).applyQuaternion(cam.quaternion),u=new V3(0,1,0).applyQuaternion(cam.quaternion);c.position.set(P.x,-P.y,P.z);c.up.set(u.x,-u.y,u.z).negate();c.up.set(-u.x,u.y,-u.z).multiplyScalar(-1);c.lookAt(P.x+T.x,-P.y-T.y,P.z+T.z);c.updateMatrixWorld();c.matrixWorldInverse.copy(c.matrixWorld).invert();c.projectionMatrix.copy(cam.projectionMatrix);
+ render(s,cam,hide,want){if(!this.on||!want||app.post.bad||QDIRECT){U.uRk.value=0;return}if(this.n++%this.ev&&U.uRk.value)return;const c=this.c,r=this.r;cam.updateMatrixWorld();const P=new V3().setFromMatrixPosition(cam.matrixWorld),T=new V3(0,0,-1).applyQuaternion(cam.quaternion),u=new V3(0,1,0).applyQuaternion(cam.quaternion);c.position.set(P.x,-P.y,P.z);c.up.set(u.x,-u.y,u.z).negate();c.up.set(-u.x,u.y,-u.z).multiplyScalar(-1);c.lookAt(P.x+T.x,-P.y-T.y,P.z+T.z);c.updateMatrixWorld();c.matrixWorldInverse.copy(c.matrixWorld).invert();c.projectionMatrix.copy(cam.projectionMatrix);
   U.uRm.value.set(.5,0,0,.5,0,.5,0,.5,0,0,.5,.5,0,0,0,1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
   // 바닥 아래는 잘라 낸다
   this.p.setFromNormalAndCoplanarPoint(new V3(0,1,0),new V3(0,.06,0)).applyMatrix4(c.matrixWorldInverse);const k=this.v4.set(this.p.normal.x,this.p.normal.y,this.p.normal.z,this.p.constant),m=c.projectionMatrix,e=m.elements,q=this.q;q.x=(Math.sign(k.x)+e[8])/e[0];q.y=(Math.sign(k.y)+e[9])/e[5];q.z=-1;q.w=(1+e[10])/e[14];k.multiplyScalar(2/k.dot(q));e[2]=k.x;e[6]=k.y;e[10]=k.z+1;e[14]=k.w;c.projectionMatrixInverse.copy(m).invert();

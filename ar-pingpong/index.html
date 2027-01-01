@@ -303,7 +303,7 @@ AP.i18n = (() => {
 'use strict';
 AP.store = (() => {
   const KEY = 'ar-air-pingpong-v1';
-  const data = { bestScore: 0, bestRally: 0, sens: 1, arBg: true, lang: 'ko', sound: true, heat: false, mode: 'match', diff: 'easy' };
+  const data = { bestScore: 0, bestRally: 0, sens: 1, arBg: false, lang: 'ko', sound: true, heat: false, mode: 'match', diff: 'easy' };
   try {
     const o = JSON.parse(localStorage.getItem(KEY) || '{}');
     for (const k in data) if (o && typeof o[k] === typeof data[k]) data[k] = o[k];

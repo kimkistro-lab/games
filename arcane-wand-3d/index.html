@@ -26,10 +26,10 @@ button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}butto
 #obj{position:absolute;left:50%;transform:translateX(-50%);top:calc(66px + var(--st));display:flex;align-items:center;gap:8px;padding:4px 14px 4px 7px;background:#0f1419c4;border:1px solid #b8955855;border-radius:8px;font-size:15px;max-width:88%;white-space:nowrap}#obj svg{width:28px;height:28px;flex:none}
 #talk{position:absolute;left:50%;transform:translate(-50%,-10px);top:calc(112px + var(--st));width:min(440px,92%);display:flex;gap:12px;align-items:center;padding:8px 14px 8px 8px;background:#11171cf0;border:1px solid var(--br);border-radius:10px;opacity:0;transition:opacity .25s,transform .25s;text-shadow:none}
 #talk.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}#talk img{width:66px;height:86px;object-fit:cover;object-position:50% 20%;border-radius:6px;flex:none;background:#1a2128}#talk b{display:block;color:var(--am);font-size:14px;line-height:1.3}#talk p{margin:2px 0 0;font-size:14px;line-height:1.5;white-space:pre-line}
-#joy{position:absolute;right:calc(4px + var(--sR));bottom:calc(8px + var(--sb));width:142px;height:142px;pointer-events:auto;touch-action:none}#joy i{position:absolute;inset:13px;border-radius:50%;border:1.5px solid #b8955899;background:#0f141977}#joy b{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:radial-gradient(circle at 38% 32%,#d9bd85,#7a5f35);border:1px solid #e9d3a3}
+#joy{position:absolute;left:calc(6px + var(--sL));bottom:calc(8px + var(--sb));width:142px;height:142px;pointer-events:auto;touch-action:none}#joy i{position:absolute;inset:13px;border-radius:50%;border:1.5px solid #b8955899;background:#0f141977}#joy b{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px;border-radius:50%;background:radial-gradient(circle at 38% 32%,#d9bd85,#7a5f35);border:1px solid #e9d3a3}
 .act{position:absolute;pointer-events:auto;touch-action:none;border-radius:50%;border:1.5px solid var(--br);background:#141b21c9;font-weight:700;text-shadow:0 1px 3px #000;padding:0}
-#jump{right:calc(148px + var(--sR));bottom:calc(20px + var(--sb));width:62px;height:62px;font-size:15px}#jump.on,#cast.on{background:#5a4220e0}
-#cast{left:calc(14px + var(--sL));bottom:calc(20px + var(--sb));width:94px;height:94px;font-size:18px;border-width:2px;border-color:var(--am)}#cast::before{content:"";position:absolute;inset:-7px;border-radius:50%;background:conic-gradient(var(--am) var(--cd,0%),#0000 0);-webkit-mask:radial-gradient(closest-side,#0000 calc(100% - 4px),#000 0);mask:radial-gradient(closest-side,#0000 calc(100% - 4px),#000 0)}#cast.rec{border-color:#fff0d0;box-shadow:0 0 26px #d89b4a}
+#jump{right:calc(16px + var(--sR));bottom:calc(26px + var(--sb));width:68px;height:68px;font-size:15px}#jump.on,#cast.on{background:#5a4220e0}
+#cast{left:calc(50% - 47px);bottom:calc(20px + var(--sb));width:94px;height:94px;font-size:18px;border-width:2px;border-color:var(--am)}#cast::before{content:"";position:absolute;inset:-7px;border-radius:50%;background:conic-gradient(var(--am) var(--cd,0%),#0000 0);-webkit-mask:radial-gradient(closest-side,#0000 calc(100% - 4px),#000 0);mask:radial-gradient(closest-side,#0000 calc(100% - 4px),#000 0)}#cast.rec{border-color:#fff0d0;box-shadow:0 0 26px #d89b4a}
 #runes{position:absolute;right:calc(10px + var(--sR));bottom:calc(132px + var(--sb));display:flex;flex-direction:column;gap:5px}#runes div{width:36px;height:36px;padding:4px;border:1px solid #5a513c88;border-radius:8px;background:#0f1419aa;transition:transform .15s}#runes svg{display:block;opacity:.6}#runes .need{border-color:var(--am)}#runes .need svg{opacity:1}#runes .hit{transform:scale(1.25);background:#5a4220}
 #mon{position:absolute;right:calc(56px + var(--sR));bottom:calc(132px + var(--sb));width:80px;height:60px;border:1px solid var(--br);background:#0f1419cc;image-rendering:pixelated}
 #pop{position:absolute;left:0;right:0;top:36%;text-align:center;font-size:21px;font-weight:700;color:#f3d8a4;opacity:0;text-shadow:0 2px 8px #000,0 0 2px #000}#pop.on{animation:pop 1.1s}@keyframes pop{0%{opacity:0;transform:scale(1.3)}15%{opacity:1;transform:none}75%{opacity:1}100%{opacity:0;transform:translateY(-16px)}}
@@ -232,21 +232,20 @@ AW.t = (k,...a) => String((AW.I18N[AW.save ? AW.save.lang : 'ko'][k]) ?? AW.I18N
     async start() { if (K.on) return 'ok'; if (K.inApp()) return 'inapp'; if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return 'none'; let s; try { s = await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'user',width:{ideal:320},height:{ideal:240},frameRate:{ideal:30}}}); } catch (e) { return e && (e.name === 'NotAllowedError' || e.name === 'SecurityError') ? 'denied' : 'none'; }
       stream = s; v.srcObject = s; try { await v.play(); } catch (e) { K.stop(); return 'none'; } s.getVideoTracks()[0].addEventListener('ended',()=>{ if (stream === s) { K.stop(); K.onLost && K.onLost(); } }); K.on = true; return 'ok'; },
     stop() { if (stream) stream.getTracks().forEach(t=>t.stop()); stream = null; v.srcObject = null; K.on = K.rec = false; },
-    press() { if (!K.on) return; K.rec = true; prev = pos = null; peak = 40; pts = []; last = -1; },
+    press() { if (!K.on) return; K.rec = true; prev = pos = null; peak = 40; pts = []; last = -1; K.t0 = performance.now(); },
     get pts() { return pts; },
     update(now,mon) {
-      if (!K.on || !K.rec || v.readyState < 2 || v.currentTime === last) return; last = v.currentTime; const port = v.videoHeight > v.videoWidth, w = port?60:80, h = port?80:60; if (g.width !== w || g.height !== h) { g.width = w; g.height = h; prev = null; } K.gw = w; K.gh = h; if (mon && (mon.width !== w || mon.height !== h)) { mon.width = w; mon.height = h; }
+      if (!K.on || !K.rec || v.readyState < 2 || v.currentTime === last) return; last = v.currentTime; if (performance.now() - (K.t0||0) < 120) { prev = null; return; } const port = v.videoHeight > v.videoWidth, w = port?60:80, h = port?80:60; if (g.width !== w || g.height !== h) { g.width = w; g.height = h; prev = null; } K.gw = w; K.gh = h; if (mon && (mon.width !== w || mon.height !== h)) { mon.width = w; mon.height = h; }
       gx.setTransform(-1,0,0,1,w,0); gx.drawImage(v,0,0,w,h); const im = gx.getImageData(0,0,w,h), d = im.data, n = w*h, cur = new Uint8Array(n); for (let i = 0; i < n; i++) cur[i] = (d[i*4]*77+d[i*4+1]*150+d[i*4+2]*29)>>8; if (!prev) { prev = cur; return; }
       let cnt = 0, sw = 0, sx = 0, sy = 0; const R = pts.length > 4 ? 14 : 22, fx = w*.5, fy = h*.28, frx = w*.21, fry = h*.23;
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
         const i = y*w+x; let df = Math.abs(cur[i]-prev[i]);
         if (df > C.diff && x < w-1 && y < h-1 && Math.abs(cur[i+1]-prev[i+1]) < C.diff && Math.abs(cur[i+w]-prev[i+w]) < C.diff) df = 0;
         const hit = df > C.diff;
-        const fnx = (x-fx)/frx, fny = (y-fy)/fry, inFace = (fnx*fnx+fny*fny) < 1;
-        d[i*4] = inFace ? 120 : 233; d[i*4+1] = inFace ? 130 : 185; d[i*4+2] = inFace ? 150 : 92; d[i*4+3] = hit ? (inFace ? 90 : 255) : 0;
-        if (!hit) continue; cnt++;
+        const fnx = (x-fx)/(w*.23), fny = (y-fy)/(h*.26), inFace = (fnx*fnx+fny*fny) < 1;
+        d[i*4] = inFace ? 90 : 233; d[i*4+1] = inFace ? 105 : 185; d[i*4+2] = inFace ? 130 : 92; d[i*4+3] = inFace ? 35 : (hit ? 255 : 0);
+        if (!hit || inFace) continue; cnt++;
         let wt = df * df * 0.04;
-        if (inFace) wt *= 0.14;
         if (pos) { const a = x-pos[0], b = y-pos[1]; wt *= .08 + Math.exp(-(a*a+b*b)/(2*R*R)); }
         sx += x*wt; sy += y*wt; sw += wt;
       }

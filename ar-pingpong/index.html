@@ -369,7 +369,7 @@ AP.audio = (() => {
     beep(hi) { tone('sine', hi ? 1320 : 760, hi ? 1320 : 760, hi ? .3 : .12, .35); },
     tap()    { tone('sine', 900, 1100, .04, .14); }
   };
-  const api = { unlock, get state() { return ac ? ac.state : 'none'; } };
+  const api = { unlock, get ac() { return ac; }, get state() { return ac ? ac.state : 'none'; } };
   for (const k in S) api[k] = (...a) => { if (on()) try { S[k](...a); } catch (e) {} };
   // 첫 탭에 잠금 해제 (iOS는 touchend/click에서만 풀리는 경우가 있어 함께 등록)
   ['pointerdown', 'touchend', 'click', 'keydown'].forEach(e => window.addEventListener(e, unlock, { passive: true, capture: true }));
@@ -1114,7 +1114,7 @@ AP.view = (() => {
     if (f.flash > 0) { c.fillStyle = `rgba(255,240,190,${f.flash * .2})`; c.fillRect(-20, -20, v.W + 40, v.H + 40); }
   }
   window.addEventListener('resize', resize);
-  return Object.assign(v, { proj, unproject, resize, draw });
+  return Object.assign(v, { proj, unproject, resize, draw, table, skin(o) { const p = { drawTable, drawNet, paddle, drawBall, robot }; ({ drawTable, drawNet, paddle, drawBall, robot } = { ...p, ...o }); return p; } });
 })();
 </script>
 
@@ -1256,6 +1256,272 @@ AP.ui = (() => {
 </script>
 
 <!-- 2단계 모듈은 여기에 추가: <script data-module="20_..."> -->
+
+<script data-module="20_badminton_fever">
+'use strict';
+(() => {
+  const C = AP.CFG, S = AP.store.data, P = AP.phys, B = P.ball, G = AP.game, I = AP.input, V = AP.view, F = AP.fx, AI = AP.ai, a = AI.a;
+  const cv = document.getElementById('cv'), c = cv.getContext('2d'), $ = id => document.getElementById(id);
+  const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+  // ---- i18n
+  const T = {
+    ko: { sportP: '탁구', sportB: '배드민턴', clear: '하이클리어', drop: '드롭', fever: '피버', feverGo: '피버! 스매시를 날리세요', feverHit: '슈퍼 스매시!' },
+    en: { sportP: 'Ping-pong', sportB: 'Badminton', clear: 'High clear', drop: 'Drop', fever: 'Fever', feverGo: 'Fever! Go for a smash', feverHit: 'Super smash!' }
+  };
+  const BT = {
+    ko: { title: 'AR <em>에어</em><br>배드민턴', doc: 'AR 에어 배드민턴', placeT: '라켓을 손가락으로 끌다가, 셔틀콕이 오면 휘두르세요', tipT: '위로 밀면 하이클리어, 약하게 밀면 드롭, 아래로 빠르게 그으면 스매시예요.' },
+    en: { title: '<em>Air</em> Badminton<br>AR', doc: 'Air Badminton AR', placeT: 'Drag the racket with your finger, then swing when the shuttle arrives', tipT: 'Swing up to clear, softly to drop, fast downward to smash.' }
+  };
+  const PT = {};
+  for (const l in T) { Object.assign(AP.i18n.dict[l], T[l]); PT[l] = {}; for (const k in BT[l]) PT[l][k] = AP.i18n.dict[l][k]; }
+  Object.assign(F.COL, { clear: '#9fe8ff', drop: '#c9f7a8', feverHit: '#ff7a2b' });
+
+  // ---- 종목 설정 (배드민턴은 1단위 ≈ 4m로 축소)
+  const BC = { W: 1.5, L: 3.1, MID: 1.55, NET: .34, G: 4, HIT_Y: .42, AI_Y: 2.7 }, PC = {};
+  for (const k in BC) PC[k] = C[k];
+  const DRAG = .65, LV = { easy: [.82, .95, .14], normal: [.72, 1.12, 0], pro: [.6, 1.28, .05] };   // [발사각, 속도 배율, 추가 실수율]
+  let bd = false, style = 'drop';
+
+  // ---- 셔틀콕 물리: 속도 제곱 저항
+  const P0 = { step: P.step, shoot: P.shoot, serve: P.serve, predict: P.predict };
+  function step(b, dt, ev) {
+    dt *= b.ts || 1; b.serve = false;
+    if (b.down) return false;
+    const oy = b.y, q = Math.max(0, 1 - (b.k || DRAG) * Math.hypot(b.vx, b.vy, b.vz) * dt);
+    b.vx *= q; b.vy *= q; b.vz = b.vz * q - C.G * dt;
+    b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+    if ((oy - C.MID) * (b.y - C.MID) < 0) {
+      if (b.z < C.NET && Math.abs(b.x) < C.W / 2 + .06) { b.y = oy; b.vy *= -.08; b.vx *= .2; b.vz = Math.min(0, b.vz); b.netted = true; ev && ev.net(true); }
+      else { b.over = true; if (ev && b.z < C.NET + .07) ev.net(false); }
+    }
+    if (b.over && b.z < .72) b.bounces = 1;      // 칠 수 있는 높이까지 내려온 뒤부터 타격 허용
+    if (b.z <= 0 && b.vz < 0) {
+      b.z = 0; b.vx = b.vy = b.vz = 0; b.down = true;
+      const side = b.y < C.MID ? 'P' : 'A', inn = Math.abs(b.x) <= C.W / 2 + .03 && b.y >= -.03 && b.y <= C.L + .03;
+      ev && ev.bounce(inn ? side : b.last);
+      return true;
+    }
+    return false;
+  }
+  function predict(b0, yp) {
+    const b = { ...b0 }, dir = Math.sign(b.vy), r = { ok: false, land: null };
+    for (let t = 0; t < 4; t += 1 / 120) {
+      step(b, 1 / 120);
+      if (b.netted) return r;
+      if (!r.ok && !b.down && b.z < .72 && (b.y - yp) * dir >= 0) Object.assign(r, { ok: true, x: b.x, z: b.z, t });
+      if (b.down) { r.land = { x: b.x, y: b.y, t }; break; }
+    }
+    return r;
+  }
+  // 낙하점에 맞는 초속을 이분 탐색, 네트에 걸리면 각도를 올림
+  function aim(b, tx, ty, th, k = DRAG, fix = true) {
+    const dx = tx - b.x, dy = ty - b.y, R = Math.hypot(dx, dy), dn = (C.MID - b.y) / dy * R, h = 1 / 240;
+    let v = 1;
+    for (let i = 0; i < 20; i++, th += .06) {
+      let lo = .3, hi = 60, zn = 0;
+      for (let n = 0; n < 18; n++) {
+        v = (lo + hi) / 2; let s = 0, z = b.z, vs = v * Math.cos(th), vz = v * Math.sin(th); zn = -1;
+        for (let j = 0; j < 960 && z > 0 && s <= R; j++) { const q = Math.max(0, 1 - k * Math.hypot(vs, vz) * h); vs *= q; vz = vz * q - C.G * h; s += vs * h; z += vz * h; if (zn < 0 && s >= dn) zn = z; }
+        s > R ? hi = v : lo = v;
+      }
+      if (!fix || zn > C.NET + .035) break;
+    }
+    Object.assign(b, { vx: v * Math.cos(th) * dx / R, vy: v * Math.cos(th) * dy / R, vz: v * Math.sin(th), ax: 0, k, ts: 1.15, down: false, over: false, netted: false });
+  }
+  const SHOT = { clear: [.84, 2.95, DRAG], drop: [.45, 2.02, DRAG], drive: [.3, 2.6, .8], smash: [-.25, 2.5, .3] };
+  Object.assign(P, {
+    step: (b, dt, ev) => bd ? step(b, dt, ev) : P0.step(b, dt * (b.ts || 1), ev),
+    predict: (b, y, s) => bd ? predict(b, y) : P0.predict(b, y, s),
+    shoot(b, tx, ty, t, ax, fix) {
+      b.ts = 1;
+      if (!bd) return P0.shoot(b, tx, ty, t, ax, fix);
+      if (G.demo) style = ['clear', 'drive', 'drop'][Math.random() * 3 | 0];
+      const [th, y, k] = SHOT[style];
+      if (style === 'smash') b.z = Math.max(b.z, .46);
+      aim(b, tx, y + (style === 'smash' ? Math.max(0, ty - 2.3) : 0), th, k); if (style === 'smash') b.ts = 1.35;
+      return t;
+    },
+    serve(b, tx, ty, t) { b.ts = 1; bd ? aim(b, tx, ty > C.MID ? 2.75 : .2, .95) : P0.serve(b, tx, ty, t); }
+  });
+
+  // ---- 스윙 → 구질 (vy>0 = 아래로)
+  const peak0 = I.peak;
+  I.peak = (ms, now) => {
+    const q = peak0(ms, now);
+    if (!bd) return q;
+    if (!q || q.s < C.SWING_MIN) { style = 'drop'; return q; }
+    const d = q.vy / (Math.hypot(q.vx, q.vy) || 1);
+    style = d < -.45 ? 'clear' : d > .45 && q.s >= .75 ? 'smash' : q.s < .55 ? 'drop' : 'drive';
+    return { ...q, s: style === 'smash' ? Math.max(1, q.s) : Math.min(.99, q.s) };
+  };
+
+  // ---- 배드민턴 AI: 앞뒤로도 움직여 낙하 전에 받음
+  const A0 = { read: AI.read, update: AI.update, serve: AI.serve }, sure = () => G.demo || G.mode === 'rally';
+  AI.read = (kind, D, perfect) => {
+    if (!bd) return A0.read(kind, D, perfect);
+    a.plan = null; a.err = null; a.wait = sure() ? 0 : D.react;
+    const b = { ...B }, zt = kind === 'smash' ? .2 : .48; let p = null;
+    for (let t = 0; t < 4 && !b.down && !b.netted; t += 1 / 120) { step(b, 1 / 120); if (!p && b.y > C.MID + .22 && b.vz < 0 && b.z <= zt) p = { x: b.x, y: b.y, z: b.z, t }; }
+    if (!p || b.netted || b.y > C.L + .03 || Math.abs(b.x) > C.W / 2 + .03) return;
+    a.plan = p;
+    const m = D.miss + LV[G.diff][2] + (kind === 'smash' ? D.smashMiss : style === 'drop' && kind !== 'serve' ? D.smashMiss * .4 : 0) + (perfect ? .05 : 0);
+    if (!sure() && Math.random() < m) a.err = ['whiff', 'out', 'net'][Math.random() * 3 | 0];
+  };
+  AI.update = (dt, D) => {
+    if (!bd) return A0.update(dt, D);
+    if ((a.moodT -= dt) < 0) a.mood = 'idle';
+    a.swing = Math.max(0, a.swing - dt * 5); a.wait -= dt;
+    const p = B.live && B.last === 'P' ? a.plan : null, go = p && a.wait <= 0, v = (sure() ? 7 : D.aiSpd) * dt, ox = a.x;
+    const to = (x, t, m) => x + AP.clamp((t - x) * .3, -m, m);
+    a.x = to(a.x, go ? p.x + (a.err === 'whiff' ? (p.x > 0 ? -.4 : .4) : 0) : 0, v); a.z = to(a.z, go ? p.z : .45, v * 1.6); C.AI_Y = to(C.AI_Y, go ? p.y : BC.AI_Y, v * 1.25);
+    a.vx = AP.lerp(a.vx, (a.x - ox) / Math.max(dt, .001), .25);
+    if (!p || (p.t -= dt) > 0) return;
+    a.plan = null;
+    if (sure() || (a.err !== 'whiff' && Math.abs(a.x - B.x) < D.reach * 1.2 && Math.abs(C.AI_Y - B.y) < .36)) reply(D);
+  };
+  function reply(D) {
+    const [th, ts] = LV[G.diff], sm = B.z > .3 && Math.random() < D.smash * 1.4, w = Math.min(.58, D.spread + .05);
+    B.z = Math.max(B.z, sm ? .46 : .12);
+    if (a.err === 'net') aim(B, AP.rnd(-.3, .3), C.MID - .25, -.1, DRAG, false);
+    else aim(B, AP.rnd(-w, w), a.err === 'out' ? -.35 : AP.rnd(.06, .2), sm ? -.15 : th + AP.rnd(-.1, .12), sm ? .5 : DRAG);
+    B.ts = Math.min(1.5, ts + (G.mode === 'rally' ? G.rally * .008 : 0)) * (sm ? .8 : 1);
+    a.err = null; a.swing = 1; G.struck('A', sm ? 'smash' : 'drive');
+  }
+  AI.serve = D => {
+    if (!bd) return A0.serve(D);
+    B.x = a.x; B.y = C.AI_Y; B.z = .3; aim(B, AP.rnd(-.3, .3), .15, 1); B.ts = LV[G.diff][1]; a.swing = 1; G.struck('A', 'serve');
+  };
+
+  // ---- 채찍 타격음
+  let nb = null;
+  function whip(k) {
+    const x = AP.audio.ac; if (!x || x.state !== 'running') return false;
+    if (!S.sound) return true;
+    if (!nb) { nb = x.createBuffer(1, x.sampleRate * .5, x.sampleRate); const d = nb.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    const hiss = (type, f0, f1, at, dur, vol) => {
+      const t = x.currentTime + at, s = x.createBufferSource(), f = x.createBiquadFilter(), g = x.createGain();
+      s.buffer = nb; f.type = type; f.Q.value = 1.6; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur); s.connect(f); f.connect(g); g.connect(x.destination); s.start(t); s.stop(t + dur);
+    };
+    if (k === 'bounce') { hiss('lowpass', 500, 160, 0, .09, .5); return true; }
+    const big = k === 'smash';
+    hiss('highpass', 2600, 5200, 0, big ? .05 : .03, big ? .9 : .5);
+    hiss('bandpass', big ? 5200 : 3800, 700, .008, big ? .2 : .11, big ? 1 : .55);
+    if (big) { const t = x.currentTime, o = x.createOscillator(), g = x.createGain(); o.frequency.setValueAtTime(320, t); o.frequency.exponentialRampToValueAtTime(70, t + .12); g.gain.setValueAtTime(.5, t); g.gain.exponentialRampToValueAtTime(.0001, t + .13); o.connect(g); g.connect(x.destination); o.start(t); o.stop(t + .14); }
+    return true;
+  }
+  for (const k of ['hit', 'smash', 'bounce']) { const f = AP.audio[k]; AP.audio[k] = (...z) => { if (!bd || !whip(k)) f(...z); }; }
+
+  // ---- 피버: 연속 5타 완충 → 다음 스매시
+  const gauge = document.createElement('div');
+  gauge.style.cssText = 'position:absolute;z-index:10;right:16px;bottom:calc(var(--sb) + 16px);width:min(210px,52%);font-size:15px;font-weight:800;text-align:right;text-shadow:0 1px 8px #000;pointer-events:none';
+  gauge.innerHTML = '<div style="display:flex;gap:4px;margin-bottom:4px">' + '<i style="flex:1;height:8px;border-radius:4px"></i>'.repeat(5) + '</div><span></span>';
+  $('stage').insertBefore(gauge, $('top'));
+  let fv = 0, hot = false, used = false, zoom = 0, sig = '';
+  AP.on('start', () => { fv = 0; hot = used = false; });
+  AP.on('hit', e => {
+    hot = false;
+    if (G.demo || e.who !== 'P' || e.kind !== 'smash' || fv < 5) return;
+    fv = 0; hot = used = true; B.ts = (B.ts || 1) * 1.4; F.col = '#ff5a1f'; zoom = calm ? 0 : 1;
+  });
+  AP.on('shot', e => {
+    const p = F.pops[F.pops.length - 1];
+    if (p && !G.demo) { if (bd) p.kind = style; if (used) { p.kind = 'feverHit'; p.perfect = false; if (!calm) F.shake = 1.3; F.spark(e.x, e.y, e.z, 40, 3.6, '#ff5a1f'); } }
+    if (!used && !G.demo) fv = Math.min(5, fv + 1);
+    used = false;
+  });
+  AP.on('point', e => { hot = false; if (e.win === 'A' && fv < 5) fv = 0; });
+
+  const upd = F.update, draw = V.draw, frame = AP.ui.frame;
+  F.update = dt => {
+    upd(dt); zoom = Math.max(0, zoom - dt * 2.6);
+    if (hot && B.live && G.stop <= 0) for (let i = 0; i < 3; i++) F.parts.push({ x: B.x + AP.rnd(-.03, .03), y: B.y, z: B.z + .04, vx: AP.rnd(-.3, .3), vy: AP.rnd(-.5, .1), vz: AP.rnd(.4, 1.3), t: 0, life: AP.rnd(.2, .45), col: ['#ff3b1f', '#ff8b2b', '#ffe45c'][i], r: .03 });
+  };
+  V.draw = () => {
+    draw();
+    if (hot) {
+      c.save(); c.globalCompositeOperation = 'lighter';
+      F.trail.forEach((q, i) => { const k = (i + 1) / F.trail.length, p = V.proj(q.x, q.y, q.z + C.BALL_R), r = C.BALL_R * p.s * (.6 + k * 1.5); c.globalAlpha = k * .32; c.fillStyle = i % 2 ? '#ff4a1c' : '#ffb02e'; c.beginPath(); c.arc(p.x + AP.rnd(-2, 2), p.y - (1 - k) * 12, r, 0, 7); c.fill(); });
+      c.restore();
+    }
+    cv.style.transform = zoom ? `scale(${1 + .05 * zoom * zoom})` : '';
+  };
+
+  // ---- 배드민턴 그리기
+  const line = (pts, col, w, g = c) => { g.beginPath(); pts.forEach((p, i) => { const q = V.proj(...p); i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y); }); g.strokeStyle = col; g.lineWidth = w; g.stroke(); };
+  const skin = {
+    robot() {},
+    drawTable() {
+      const g = V.table.getContext('2d'), d = V.table.width / V.W, w = C.W / 2, L = C.L, m = .16;
+      const quad = (x, y0, y1, z0, z1, col) => { g.beginPath(); [[-x, y0, z0], [x, y0, z0], [x, y1, z1], [-x, y1, z1]].forEach((p, i) => { const q = V.proj(...p); i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y); }); g.fillStyle = col; g.fill(); };
+      g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, V.W, V.H);
+      quad(w + m, -m, -m, 0, -.06, '#05382f'); quad(w + m, -m, L + m, 0, 0, '#0a5a4a'); quad(w, 0, L, 0, 0, '#14906f');
+      const s = w * .85, n = C.MID * .3, b = .17, W = '#f4fbff';
+      for (const p of [[[-w, 0, 0], [w, 0, 0], [w, L, 0], [-w, L, 0], [-w, 0, 0]], [[-s, 0, 0], [-s, L, 0]], [[s, 0, 0], [s, L, 0]], [[-w, b, 0], [w, b, 0]], [[-w, L - b, 0], [w, L - b, 0]],
+        [[-w, C.MID - n, 0], [w, C.MID - n, 0]], [[-w, C.MID + n, 0], [w, C.MID + n, 0]], [[0, 0, 0], [0, C.MID - n, 0]], [[0, C.MID + n, 0], [0, L, 0]]]) line(p, W, 2.4, g);
+    },
+    drawNet() {
+      const X = C.W / 2 + .06, n = 30, lo = C.NET * .45, wob = Math.sin(F.netT * 26) * F.net * .12;
+      const at = (i, z) => { const u = -X + 2 * X * i / n; return [u, C.MID + wob * Math.max(0, 1 - Math.abs(u - (F.netX || 0))) * z / C.NET, z]; };
+      const row = z => Array.from({ length: n + 1 }, (_, i) => at(i, z));
+      for (const x of [-X, X]) line([[x, C.MID, 0], [x, C.MID, C.NET + .01]], '#0d1a24', 5);
+      for (let i = 0; i <= n; i++) line([at(i, lo), at(i, C.NET)], 'rgba(225,240,250,.3)', 1);
+      for (let z = lo; z < C.NET; z += .035) line(row(z), 'rgba(225,240,250,.3)', 1);
+      line(row(C.NET), '#fff', 4);
+    },
+    paddle(p, r, ang, face, rim, alpha) {
+      const ai = rim === '#34e0c0', col = ai ? rim : face, w = r * .86, h = r * 1.08;
+      if (ai) { const l = C.L, x = a.x; C.L = C.AI_Y - .3; a.x = (x - .19) / .72; old.robot(); C.L = l; a.x = x; }
+      c.save(); c.translate(p.x, p.y); c.rotate(ang); c.globalAlpha = alpha; c.lineCap = 'round';
+      const ln = (x0, y0, x1, y1, s, lw) => { c.strokeStyle = s; c.lineWidth = lw; c.beginPath(); c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); };
+      ln(0, h, 0, r * 2.3, '#dfe9ef', r * .1); ln(0, r * 2.3, 0, r * 3.1, '#1c2a35', r * .24);
+      c.beginPath(); c.ellipse(0, 0, w, h, 0, 0, 7); c.fillStyle = 'rgba(255,255,255,.13)'; c.fill();
+      for (let i = -3; i <= 3; i++) { const k = i / 4, q = Math.sqrt(1 - k * k); ln(k * w, -h * q, k * w, h * q, 'rgba(255,255,255,.6)', 1); ln(-w * q, k * h, w * q, k * h, 'rgba(255,255,255,.6)', 1); }
+      c.beginPath(); c.ellipse(0, 0, w, h, 0, 0, 7); c.strokeStyle = col; c.lineWidth = Math.max(2.5, r * .15); c.stroke();
+      c.restore();
+    },
+    drawBall() {
+      if (!B.live && !B.held) return;
+      const R = C.BALL_R, p = V.proj(B.x, B.y, B.z + R), s = p.s * R * 1.25, tr = F.trail;
+      if (B.z > .03) { c.setLineDash([3, 4]); line([[B.x, B.y, 0], [B.x, B.y, B.z + R]], 'rgba(255,255,255,.34)', 1.5); c.setLineDash([]); }
+      tr.forEach((q, i) => { const k = (i + 1) / tr.length, t = V.proj(q.x, q.y, q.z + R); c.globalAlpha = k * k * .3; c.fillStyle = F.col || '#fff'; c.beginPath(); c.arc(t.x, t.y, s * k * .6, 0, 7); c.fill(); });
+      c.globalAlpha = 1;
+      let an = Math.PI / 2;
+      if (B.live && !B.down) { const q = V.proj(B.x + B.vx * .03, B.y + B.vy * .03, B.z + R + B.vz * .03); an = Math.atan2(q.y - p.y, q.x - p.x); }
+      c.save(); c.translate(p.x, p.y); c.rotate(an); c.lineJoin = 'round';
+      c.beginPath(); c.moveTo(s * .5, -s * .36); c.lineTo(-s * 1.5, -s * .98); c.lineTo(-s * 1.3, 0); c.lineTo(-s * 1.5, s * .98); c.lineTo(s * .5, s * .36); c.closePath(); c.fillStyle = '#fff'; c.fill(); c.strokeStyle = 'rgba(10,35,50,.6)'; c.lineWidth = 1.1; c.stroke();
+      c.beginPath(); for (const k of [-.5, 0, .5]) { c.moveTo(s * .5, k * s * .6); c.lineTo(-s * 1.35, k * s * 1.3); } c.moveTo(-s * .5, -s * .66); c.lineTo(-s * .5, s * .66); c.stroke();
+      c.beginPath(); c.arc(s * .55, 0, s * .42, 0, 7); c.fillStyle = '#ff8b2b'; c.fill(); c.stroke();
+      c.restore();
+    }
+  };
+  const old = V.skin({});
+
+  // ---- 종목 토글
+  const btn = document.createElement('button');
+  btn.id = 'btnSport'; btn.innerHTML = '<b data-i18n="sportP"></b> <span style="opacity:.35">|</span> <b data-i18n="sportB"></b>';
+  $('top').prepend(btn);
+  function setSport(b) {
+    bd = b; Object.assign(C, b ? BC : PC); B.ts = 1; B.down = false; B.k = DRAG;
+    for (const l in BT) Object.assign(AP.i18n.dict[l], b ? BT[l] : PT[l]);
+    V.skin(b ? skin : old); V.resize(); AP.i18n.apply();
+    btn.querySelectorAll('b').forEach((e, i) => e.style.color = (i === 1) === b ? 'var(--ball)' : 'var(--muted)');
+  }
+  btn.addEventListener('click', () => {
+    const r = S.alt || [0, 0]; S.alt = [S.bestScore, S.bestRally]; [S.bestScore, S.bestRally] = r;   // 종목별 기록 분리
+    AP.store.set('sport', bd ? 'pingpong' : 'badminton'); AP.audio.tap(); setSport(!bd); AP.ui.home();
+  });
+  AP.ui.frame = t => {
+    frame(t); btn.hidden = AP.ui.scr !== 'home'; gauge.hidden = $('hud').hidden;
+    const s = fv + AP.i18n.lang; if (s === sig) return; sig = s;
+    gauge.querySelectorAll('i').forEach((e, i) => e.style.background = i < fv ? (fv > 4 ? '#ff5a1f' : '#ffb02e') : 'rgba(255,255,255,.22)');
+    const l = gauge.querySelector('span'); l.textContent = AP.i18n.t(fv > 4 ? 'feverGo' : 'fever'); l.style.color = fv > 4 ? '#ffb02e' : '';
+  };
+  try { const o = JSON.parse(localStorage.getItem(AP.store.KEY) || '{}'); if (Array.isArray(o.alt)) S.alt = o.alt; if (o.sport) S.sport = o.sport; } catch (e) {}
+  setSport(S.sport === 'badminton');
+})();
+</script>
 
 <script data-module="99_main">
 'use strict';

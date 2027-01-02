@@ -686,17 +686,16 @@ if (AW.E) {
 <!-- 다음 단계 모듈 자리 -->
 
 <script data-module="18_mediapipe">
-// Hands-free two-hand MediaPipe Hands controller (maxNumHands: 2, lite model)
-// Right side: Open palm (0.22s) -> draw with index tip (8) -> Open palm (0.22s) -> CAST (trims last 0.25s!)
-// Left side: Virtual air-joystick movement + upward flick jump (fist = stop)
+// Right-hand only MediaPipe Hands (maxNumHands: 1, lite model, ~15fps throttled so 3D stays silky smooth)
+// Left hand = normal touch joystick! Right hand: Open palm -> draw with index tip -> Open palm -> CAST!
 {
   const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/';
   const badge = document.createElement('div');
   badge.id = 'mp-badge';
-  badge.style.cssText = 'position:fixed;top:calc(52px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:30;padding:6px 14px;border-radius:999px;background:rgba(15,20,25,.78);border:1px solid rgba(233,185,92,.45);color:#f3dca0;font-size:12px;font-weight:700;letter-spacing:.02em;pointer-events:none;white-space:nowrap;display:none;backdrop-filter:blur(6px)';
+  badge.style.cssText = 'position:fixed;top:calc(52px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:30;padding:6px 14px;border-radius:999px;background:rgba(15,20,25,.8);border:1px solid rgba(233,185,92,.45);color:#f3dca0;font-size:12px;font-weight:700;letter-spacing:.02em;pointer-events:none;white-space:nowrap;display:none;backdrop-filter:blur(6px)';
   document.body.appendChild(badge);
 
-  const MP = AW.MP = {ready:false, loading:false, active:false, state:'idle', holdT:0, castT:0, cool:0, missT:0, pts:[], lAnchor:null, lPrevY:null, lPrevT:0, mx:0, my:0, hands:null, busy:false, lastV:-1};
+  const MP = AW.MP = {ready:false, loading:false, active:false, state:'idle', holdT:0, castT:0, cool:0, missT:0, pts:[], sm:null, hands:null, busy:false, lastSend:0, lastV:-1};
   const setBadge = (txt, hot) => {
     if (!MP.active) { badge.style.display = 'none'; return; }
     badge.style.display = 'block';
@@ -706,9 +705,9 @@ if (AW.E) {
   };
 
   const dist = (a,b) => Math.hypot(a.x-b.x, a.y-b.y);
-  const ext = (lm, tip, pip) => dist(lm[tip], lm[0]) > dist(lm[pip], lm[0]) * 1.18;
-  const isOpenPalm = lm => ext(lm,8,6) && ext(lm,12,10) && ext(lm,16,14) && ext(lm,20,18);
-  const isFist = lm => !ext(lm,8,6) && !ext(lm,12,10) && !ext(lm,16,14) && !ext(lm,20,18);
+  const ext = (lm, tip, pip) => dist(lm[tip], lm[0]) > dist(lm[pip], lm[0]) * 1.08;
+  // Trigger open palm cleanly when 3+ of 4 fingers are extended (works even at tilted camera angles!)
+  const isOpenPalm = lm => (ext(lm,8,6)?1:0) + (ext(lm,12,10)?1:0) + (ext(lm,16,14)?1:0) + (ext(lm,20,18)?1:0) >= 3;
 
   const loadScript = src => new Promise((res,rej)=>{
     if (window.Hands) return res();
@@ -723,7 +722,7 @@ if (AW.E) {
     try {
       await loadScript(CDN + 'hands.js');
       const h = new window.Hands({ locateFile: f => CDN + f });
-      h.setOptions({ maxNumHands: 2, modelComplexity: 0, minDetectionConfidence: 0.6, minTrackingConfidence: 0.55 });
+      h.setOptions({ maxNumHands: 1, modelComplexity: 0, minDetectionConfidence: 0.52, minTrackingConfidence: 0.48 });
       h.onResults(MP.onResults);
       MP.hands = h;
       MP.ready = true;
@@ -735,137 +734,109 @@ if (AW.E) {
     }
   };
 
-  const drawMon = (lms, rState) => {
+  const drawMon = (lm, rState, trail) => {
     const mon = document.getElementById('mon');
     if (!mon) return;
     if (!MP.active) { mon.hidden = true; return; }
     mon.hidden = false;
-    if (mon.width !== 120 || mon.height !== 90) { mon.width = 120; mon.height = 90; }
+    if (mon.width !== 108 || mon.height !== 81) { mon.width = 108; mon.height = 81; }
     const ctx = mon.getContext('2d');
-    ctx.clearRect(0,0,120,90);
-    ctx.fillStyle = 'rgba(10,14,19,0.55)';
-    ctx.fillRect(0,0,120,90);
-    // Vertical divider: left=move, right=wand
-    ctx.strokeStyle = 'rgba(233,185,92,0.22)';
-    ctx.setLineDash([3,3]);
-    ctx.beginPath(); ctx.moveTo(54,0); ctx.lineTo(54,90); ctx.stroke();
-    ctx.setLineDash([]);
-    for (const lm of lms) {
-      const rx = (1 - lm[9].x);
-      const isRight = rx >= 0.45;
-      ctx.fillStyle = isRight ? (rState === 'cast' ? '#ffd978' : '#e9b95c') : '#6ec1ff';
+    ctx.clearRect(0,0,108,81);
+    ctx.fillStyle = 'rgba(10,14,19,0.58)';
+    ctx.fillRect(0,0,108,81);
+    if (lm) {
+      ctx.fillStyle = rState === 'cast' ? '#ffd978' : '#e9b95c';
       for (const id of [0,4,8,12,16,20]) {
-        ctx.beginPath(); ctx.arc((1-lm[id].x)*120, lm[id].y*90, id===8?3.2:1.8, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.arc((1-lm[id].x)*108, lm[id].y*81, id===8?3.6:1.8, 0, Math.PI*2); ctx.fill();
       }
+    }
+    if (trail && trail.length > 1) {
+      ctx.strokeStyle = '#ffd978'; ctx.lineWidth = 2;
+      ctx.beginPath();
+      trail.forEach((pt, i) => {
+        const x = (pt[0] / innerWidth) * 108, y = (pt[1] / innerHeight) * 81;
+        if (i === 0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      });
+      ctx.stroke();
     }
   };
 
   const fireCast = () => {
     const now = performance.now();
-    // Trim last 250ms so opening palm doesn't bend the drawn shape
-    const cut = now - 250;
+    const cut = now - 220;
     const raw = MP.pts.filter(p => p[2] <= cut);
-    MP.pts = [];
+    MP.pts = []; MP.sm = null;
     if (AW.Input) AW.Input.pts = [];
-    if (raw.length < 6) {
-      setBadge('🖐️ 손 쫙 펴기 = 시전 시작', false);
+    if (raw.length < 4) {
+      setBadge('🖐️ 손 펴기 = 시전 시작', false);
       return;
     }
-    const r = AW.recognize(raw, 'camera', AW.Game ? AW.Game.need() : 0.48);
+    // Slightly more forgiving threshold for smooth mid-air gestures
+    const r = AW.recognize(raw, 'camera', Math.min(AW.Game ? AW.Game.need() : 0.44, 0.44));
     if (!r.shape) {
       AW.UI && AW.UI.pop && AW.UI.pop(AW.t('again'));
-      setBadge('다시 그려 보세요 · 🖐️ 시작', false);
+      setBadge('조금 크게 그려 보세요 · 🖐️ 시작', false);
       return;
     }
     if (AW.Spells && AW.Spells.cast(r.shape)) {
       let a=1e9,b=1e9,c=-1e9,d=-1e9;
       for (const p of raw) { a=Math.min(a,p[0]); c=Math.max(c,p[0]); b=Math.min(b,p[1]); d=Math.max(d,p[1]); }
       AW.Input.glyph = { s:r.shape, x:(a+c)/2, y:(b+d)/2, z:AW.clamp(Math.max(c-a,d-b)/2,34,120), t:0 };
-      setBadge('✨ 시전 완료!', true);
+      setBadge('✨ ' + (AW.t(r.shape)||r.shape) + ' 발동!', true);
     }
   };
 
   MP.onResults = res => {
     const now = performance.now();
     const lms = res.multiHandLandmarks || [];
-    let leftLm = null, rightLm = null;
-    for (const lm of lms) {
-      const mx = 1 - lm[9].x;
-      if (mx < 0.45) { if (!leftLm) leftLm = lm; }
-      else { if (!rightLm) rightLm = lm; }
-    }
-    drawMon(lms, MP.state);
-
-    // 1. LEFT HAND = virtual air-joystick + flick jump
-    if (leftLm && AW.Game && AW.Game.state === 'play' && !AW.Game.paused) {
-      const px = 1 - leftLm[9].x, py = leftLm[9].y;
-      if (isFist(leftLm)) {
-        MP.mx = 0; MP.my = 0; MP.lAnchor = null;
-      } else {
-        if (!MP.lAnchor) MP.lAnchor = [px, py];
-        const dx = (px - MP.lAnchor[0]) / 0.11;
-        const dy = (py - MP.lAnchor[1]) / 0.11;
-        const len = Math.hypot(dx, dy);
-        if (len < 0.22) { MP.mx = 0; MP.my = 0; }
-        else { const k = Math.min(1, len) / len; MP.mx = dx * k; MP.my = dy * k; }
-        // Upward flick = jump
-        if (MP.lPrevY !== null && now - MP.lPrevT > 20) {
-          const vy = (py - MP.lPrevY) / ((now - MP.lPrevT) / 1000);
-          if (vy < -0.95 && AW.Input.jump <= 0) AW.Input.jump = 0.14;
-        }
-        MP.lPrevY = py; MP.lPrevT = now;
-      }
-    } else {
-      MP.mx = 0; MP.my = 0; MP.lAnchor = null; MP.lPrevY = null;
-    }
-
-    // 2. RIGHT HAND = Open palm start -> Index tip draw -> Open palm cast
+    const lm = lms[0] || null;
     const live = AW.Game && AW.Game.state === 'play' && !AW.Game.paused;
-    if (!live || !MP.active) return;
+    if (!live || !MP.active) { drawMon(lm, 'idle', []); return; }
 
-    if (!rightLm) {
+    if (!lm) {
       MP.holdT = 0;
       if (MP.state === 'cast') {
         if (!MP.missT) MP.missT = now;
         else if (now - MP.missT > 1100) {
-          MP.state = 'idle'; MP.pts = []; AW.Input.pts = [];
-          setBadge('🖐️ 손 쫙 펴기 = 시전 시작', false);
+          MP.state = 'idle'; MP.pts = []; MP.sm = null; AW.Input.pts = [];
+          setBadge('🖐️ 손 펴기 = 시전 시작', false);
         }
       }
+      drawMon(null, MP.state, MP.pts);
       return;
     }
     MP.missT = 0;
-    const open = isOpenPalm(rightLm);
-    const tip = rightLm[8];
-    const sx = innerWidth * (0.5 + ((1 - tip.x) - 0.5) * 1.15);
-    const sy = innerHeight * (0.46 + (tip.y - 0.45) * 1.15);
+    const open = isOpenPalm(lm);
+    const tip = lm[8];
+    const tx = innerWidth * (0.5 + ((1 - tip.x) - 0.5) * 1.18);
+    const ty = innerHeight * (0.45 + (tip.y - 0.45) * 1.18);
+    MP.sm = MP.sm ? [MP.sm[0]*0.42 + tx*0.58, MP.sm[1]*0.42 + ty*0.58] : [tx, ty];
+    const sx = MP.sm[0], sy = MP.sm[1];
 
     if (MP.state === 'idle') {
-      if (now < MP.cool) return;
-      if (open) {
+      if (now >= MP.cool && open) {
         if (!MP.holdT) MP.holdT = now;
-        if (now - MP.holdT >= 220) {
+        if (now - MP.holdT >= 140) {
           MP.state = 'cast'; MP.holdT = 0; MP.castT = now; MP.pts = [];
           AW.Audio && AW.Audio.play && AW.Audio.play('rec');
-          setBadge('☝️ 그리는 중 · 🖐️ 다시 펴면 발사!', true);
+          setBadge('☝️ 그리는 중 · 🖐️ 다시 펴면 발사', true);
         }
       } else MP.holdT = 0;
     } else {
-      // Append index fingertip trail
       const last = MP.pts[MP.pts.length - 1];
-      if (!last || Math.hypot(sx - last[0], sy - last[1]) > 5) MP.pts.push([sx, sy, now]);
+      if (!last || Math.hypot(sx - last[0], sy - last[1]) > 4) MP.pts.push([sx, sy, now]);
       AW.Input.pts = MP.pts;
-      if (open && now - MP.castT > 420) {
+      if (open && now - MP.castT > 380) {
         if (!MP.holdT) MP.holdT = now;
-        if (now - MP.holdT >= 210) {
-          MP.state = 'idle'; MP.holdT = 0; MP.cool = now + 650;
+        if (now - MP.holdT >= 140) {
+          MP.state = 'idle'; MP.holdT = 0; MP.cool = now + 550;
           fireCast();
         }
       } else MP.holdT = 0;
     }
+    drawMon(lm, MP.state, MP.pts);
   };
 
-  // Patch AW.Input.update so camera mode runs MediaPipe Hands automatically
   const hook = () => {
     if (!AW.Input || !AW.Input.update || MP._hooked) return;
     MP._hooked = true;
@@ -874,33 +845,28 @@ if (AW.E) {
       origUpdate(now, real);
       const want = AW.Input.mode === 'camera' && AW.Cam && AW.Cam.on;
       if (want && !MP.active) {
-        MP.active = true; MP.state = 'idle'; MP.pts = []; MP.lAnchor = null;
-        setBadge('⏳ 손 추적 모델 불러오는 중...', false);
+        MP.active = true; MP.state = 'idle'; MP.pts = []; MP.sm = null;
+        setBadge('⏳ 손 추적 로딩 중...', false);
         MP.ensure().then(ok => {
-          if (ok && MP.active) setBadge('🖐️ 오른손 펴기 = 시전 · 왼손 = 이동', false);
-          else if (!ok) setBadge('⚠️ 손 추적 로드 실패 (터치 가능)', false);
+          if (ok && MP.active) setBadge('🖐️ 오른손 펴기 = 시전 · 왼손 = 터치 이동', false);
+          else if (!ok) setBadge('⚠️ 손 추적 실패 (터치 사용 가능)', false);
         });
       } else if (!want && MP.active) {
-        MP.active = false; MP.state = 'idle'; MP.pts = []; MP.mx = 0; MP.my = 0;
+        MP.active = false; MP.state = 'idle'; MP.pts = []; MP.sm = null;
         setBadge('', false);
         const mon = document.getElementById('mon'); if (mon) mon.hidden = true;
       }
-      if (MP.active && MP.ready && !MP.busy) {
+      // Throttle inference to ~15fps (66ms) so 3D WebGL stays smooth without stutters
+      if (MP.active && MP.ready && !MP.busy && (now - MP.lastSend) >= 66) {
         const v = document.getElementById('cam');
         if (v && v.readyState >= 2 && v.currentTime !== MP.lastV) {
-          MP.lastV = v.currentTime; MP.busy = true;
+          MP.lastV = v.currentTime; MP.lastSend = now; MP.busy = true;
           MP.hands.send({ image: v }).catch(()=>{}).finally(()=>{ MP.busy = false; });
         }
       }
-      if (MP.active && MP.ready) {
-        // Blend left-hand air joystick when touch joystick isn't pushed
-        if (Math.hypot(AW.Input.mx, AW.Input.my) < 0.08 && Math.hypot(MP.mx, MP.my) >= 0.12) {
-          AW.Input.mx = MP.mx; AW.Input.my = MP.my;
-        }
-        if (MP.state === 'cast') {
-          AW.Input.pts = MP.pts;
-          if (AW.Hero) AW.Hero.draw = MP.pts.length > 1;
-        }
+      if (MP.active && MP.ready && MP.state === 'cast') {
+        AW.Input.pts = MP.pts;
+        if (AW.Hero) AW.Hero.draw = MP.pts.length > 1;
       }
     };
   };

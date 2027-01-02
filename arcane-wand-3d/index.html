@@ -686,8 +686,8 @@ if (AW.E) {
 <!-- 다음 단계 모듈 자리 -->
 
 <script data-module="18_mediapipe">
-// Right-hand only MediaPipe Hands (maxNumHands: 1, lite model, ~15fps throttled so 3D stays silky smooth)
-// Left hand = normal touch joystick! Right hand: Open palm -> draw with index tip -> Open palm -> CAST!
+// Rear-camera natural MediaPipe Hands (maxNumHands: 1, lite model, ~15fps)
+// No palm gesture required: move hand -> auto start drawing; pause 0.42s or pull hand away -> auto CAST!
 {
   const CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/';
   const badge = document.createElement('div');
@@ -696,7 +696,7 @@ if (AW.E) {
   document.body.appendChild(badge);
 
   const crop = document.createElement('canvas'), cx = crop.getContext('2d'); crop.width = 192; crop.height = 180;
-  const MP = AW.MP = {ready:false, loading:false, active:false, state:'idle', holdT:0, castT:0, cool:0, missT:0, pts:[], sm:null, hands:null, busy:false, lastSend:0, lastV:-1};
+  const MP = AW.MP = {ready:false, loading:false, active:false, state:'idle', moveT:0, idleT:0, missT:0, cool:0, pts:[], sm:null, hands:null, busy:false, lastSend:0, lastV:-1};
   const setBadge = (txt, hot) => {
     if (!MP.active) { badge.style.display = 'none'; return; }
     badge.style.display = 'block';
@@ -704,11 +704,6 @@ if (AW.E) {
     badge.style.borderColor = hot ? '#e9b95c' : 'rgba(233,185,92,.35)';
     badge.style.boxShadow = hot ? '0 0 14px rgba(233,185,92,.55)' : 'none';
   };
-
-  const dist = (a,b) => Math.hypot(a.x-b.x, a.y-b.y);
-  const ext = (lm, tip, pip) => dist(lm[tip], lm[0]) > dist(lm[pip], lm[0]) * 1.08;
-  // Trigger open palm cleanly when 3+ of 4 fingers are extended (works even at tilted camera angles!)
-  const isOpenPalm = lm => (ext(lm,8,6)?1:0) + (ext(lm,12,10)?1:0) + (ext(lm,16,14)?1:0) + (ext(lm,20,18)?1:0) >= 3;
 
   const loadScript = src => new Promise((res,rej)=>{
     if (window.Hands) return res();
@@ -723,7 +718,7 @@ if (AW.E) {
     try {
       await loadScript(CDN + 'hands.js');
       const h = new window.Hands({ locateFile: f => CDN + f });
-      h.setOptions({ maxNumHands: 1, modelComplexity: 0, minDetectionConfidence: 0.52, minTrackingConfidence: 0.48 });
+      h.setOptions({ maxNumHands: 1, modelComplexity: 0, minDetectionConfidence: 0.5, minTrackingConfidence: 0.45 });
       h.onResults(MP.onResults);
       MP.hands = h;
       MP.ready = true;
@@ -762,21 +757,23 @@ if (AW.E) {
     }
   };
 
+  const pathLen = pts => {
+    let L = 0; for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i][0]-pts[i-1][0], pts[i][1]-pts[i-1][1]); return L;
+  };
+
   const fireCast = () => {
-    const now = performance.now();
-    const cut = now - 220;
-    const raw = MP.pts.filter(p => p[2] <= cut);
-    MP.pts = []; MP.sm = null;
+    const raw = MP.pts.slice();
+    MP.pts = []; MP.state = 'idle'; MP.idleT = 0; MP.missT = 0;
     if (AW.Input) AW.Input.pts = [];
-    if (raw.length < 4) {
-      setBadge('🖐️ 손 펴기 = 시전 시작', false);
+    if (raw.length < 5 || pathLen(raw) < 70) {
+      setBadge('📷 후면 · 손 움직여 그리기', false);
       return;
     }
-    // Slightly more forgiving threshold for smooth mid-air gestures
+    MP.cool = performance.now() + 550;
     const r = AW.recognize(raw, 'camera', Math.min(AW.Game ? AW.Game.need() : 0.44, 0.44));
     if (!r.shape) {
       AW.UI && AW.UI.pop && AW.UI.pop(AW.t('again'));
-      setBadge('조금 크게 그려 보세요 · 🖐️ 시작', false);
+      setBadge('조금 크게 그려 보세요', false);
       return;
     }
     if (AW.Spells && AW.Spells.cast(r.shape)) {
@@ -795,45 +792,39 @@ if (AW.E) {
     if (!live || !MP.active) { drawMon(lm, 'idle', []); return; }
 
     if (!lm) {
-      MP.holdT = 0;
+      MP.sm = null;
       if (MP.state === 'cast') {
         if (!MP.missT) MP.missT = now;
-        else if (now - MP.missT > 1100) {
-          MP.state = 'idle'; MP.pts = []; MP.sm = null; AW.Input.pts = [];
-          setBadge('🖐️ 손 펴기 = 시전 시작', false);
-        }
+        else if (now - MP.missT >= 220) fireCast();
       }
       drawMon(null, MP.state, MP.pts);
       return;
     }
     MP.missT = 0;
-    const open = isOpenPalm(lm);
+
+    // Index fingertip in screen coordinates (rear camera: natural, non-mirrored!)
     const tip = lm[8];
     const tx = innerWidth * (0.5 + (tip.x - 0.5) * 1.05);
     const ty = innerHeight * (0.45 + (tip.y - 0.45) * 1.05);
-    MP.sm = MP.sm ? [MP.sm[0]*0.42 + tx*0.58, MP.sm[1]*0.42 + ty*0.58] : [tx, ty];
+    const prev = MP.sm;
+    MP.sm = prev ? [prev[0]*0.38 + tx*0.62, prev[1]*0.38 + ty*0.62] : [tx, ty];
     const sx = MP.sm[0], sy = MP.sm[1];
+    const mv = prev ? Math.hypot(sx - prev[0], sy - prev[1]) : 0;
 
     if (MP.state === 'idle') {
-      if (now >= MP.cool && open) {
-        if (!MP.holdT) MP.holdT = now;
-        if (now - MP.holdT >= 140) {
-          MP.state = 'cast'; MP.holdT = 0; MP.castT = now; MP.pts = [];
-          AW.Audio && AW.Audio.play && AW.Audio.play('rec');
-          setBadge('☝️ 그리는 중 · 🖐️ 다시 펴면 발사', true);
-        }
-      } else MP.holdT = 0;
+      if (now >= MP.cool && mv > 11) {
+        MP.state = 'cast'; MP.pts = [[sx, sy, now]]; MP.idleT = 0;
+        AW.Audio && AW.Audio.play && AW.Audio.play('rec');
+        setBadge('☝️ 그리는 중 · 멈추면 발사!', true);
+      }
     } else {
       const last = MP.pts[MP.pts.length - 1];
       if (!last || Math.hypot(sx - last[0], sy - last[1]) > 4) MP.pts.push([sx, sy, now]);
       AW.Input.pts = MP.pts;
-      if (open && now - MP.castT > 380) {
-        if (!MP.holdT) MP.holdT = now;
-        if (now - MP.holdT >= 140) {
-          MP.state = 'idle'; MP.holdT = 0; MP.cool = now + 550;
-          fireCast();
-        }
-      } else MP.holdT = 0;
+      if (mv < 6) {
+        if (!MP.idleT) MP.idleT = now;
+        else if (now - MP.idleT >= 420) fireCast();
+      } else MP.idleT = 0;
     }
     drawMon(lm, MP.state, MP.pts);
   };
@@ -849,7 +840,7 @@ if (AW.E) {
         MP.active = true; MP.state = 'idle'; MP.pts = []; MP.sm = null;
         setBadge('⏳ 손 추적 로딩 중...', false);
         MP.ensure().then(ok => {
-          if (ok && MP.active) setBadge('📷 후면 · 손 펴기 = 시전 시작', false);
+          if (ok && MP.active) setBadge('📷 후면 · 손 움직여 그리기', false);
           else if (!ok) setBadge('⚠️ 손 추적 실패 (터치 사용 가능)', false);
         });
       } else if (!want && MP.active) {
@@ -857,12 +848,12 @@ if (AW.E) {
         setBadge('', false);
         const mon = document.getElementById('mon'); if (mon) mon.hidden = true;
       }
-      // Throttle inference to ~15fps (66ms) so 3D WebGL stays smooth without stutters
       if (MP.active && MP.ready && !MP.busy && (now - MP.lastSend) >= 66) {
         const v = document.getElementById('cam');
         if (v && v.readyState >= 2 && v.currentTime !== MP.lastV) {
           MP.lastV = v.currentTime; MP.lastSend = now; MP.busy = true;
-          cx.setTransform(1,0,0,1,0,0); cx.drawImage(v, 0, 0, 192, 180); MP.hands.send({ image: crop }).catch(()=>{}).finally(()=>{ MP.busy = false; });
+          cx.setTransform(1,0,0,1,0,0); cx.drawImage(v, 0, 0, 192, 180);
+          MP.hands.send({ image: crop }).catch(()=>{}).finally(()=>{ MP.busy = false; });
         }
       }
       if (MP.active && MP.ready && MP.state === 'cast') {

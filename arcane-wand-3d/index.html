@@ -695,6 +695,7 @@ if (AW.E) {
   badge.style.cssText = 'position:fixed;top:calc(52px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:30;padding:6px 14px;border-radius:999px;background:rgba(15,20,25,.8);border:1px solid rgba(233,185,92,.45);color:#f3dca0;font-size:12px;font-weight:700;letter-spacing:.02em;pointer-events:none;white-space:nowrap;display:none;backdrop-filter:blur(6px)';
   document.body.appendChild(badge);
 
+  const crop = document.createElement('canvas'), cx = crop.getContext('2d'); crop.width = 192; crop.height = 180;
   const MP = AW.MP = {ready:false, loading:false, active:false, state:'idle', holdT:0, castT:0, cool:0, missT:0, pts:[], sm:null, hands:null, busy:false, lastSend:0, lastV:-1};
   const setBadge = (txt, hot) => {
     if (!MP.active) { badge.style.display = 'none'; return; }
@@ -747,7 +748,7 @@ if (AW.E) {
     if (lm) {
       ctx.fillStyle = rState === 'cast' ? '#ffd978' : '#e9b95c';
       for (const id of [0,4,8,12,16,20]) {
-        ctx.beginPath(); ctx.arc((1-lm[id].x)*108, lm[id].y*81, id===8?3.6:1.8, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.arc(lm[id].x*108, lm[id].y*81, id===8?3.6:1.8, 0, Math.PI*2); ctx.fill();
       }
     }
     if (trail && trail.length > 1) {
@@ -808,7 +809,7 @@ if (AW.E) {
     MP.missT = 0;
     const open = isOpenPalm(lm);
     const tip = lm[8];
-    const tx = innerWidth * (0.5 + ((1 - tip.x) - 0.5) * 1.18);
+    const tx = innerWidth * (0.5 + (tip.x - 0.5) * 1.18);
     const ty = innerHeight * (0.45 + (tip.y - 0.45) * 1.18);
     MP.sm = MP.sm ? [MP.sm[0]*0.42 + tx*0.58, MP.sm[1]*0.42 + ty*0.58] : [tx, ty];
     const sx = MP.sm[0], sy = MP.sm[1];
@@ -861,7 +862,7 @@ if (AW.E) {
         const v = document.getElementById('cam');
         if (v && v.readyState >= 2 && v.currentTime !== MP.lastV) {
           MP.lastV = v.currentTime; MP.lastSend = now; MP.busy = true;
-          MP.hands.send({ image: v }).catch(()=>{}).finally(()=>{ MP.busy = false; });
+          const vw = v.videoWidth||320, vh = v.videoHeight||240; cx.setTransform(-1,0,0,1,192,0); cx.drawImage(v, 0, 0, vw*0.6, vh, 0, 0, 192, 180); MP.hands.send({ image: crop }).catch(()=>{}).finally(()=>{ MP.busy = false; });
         }
       }
       if (MP.active && MP.ready && MP.state === 'cast') {

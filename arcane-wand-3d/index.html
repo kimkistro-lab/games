@@ -574,9 +574,8 @@ if (AW.E) {
 if (AW.E) {
   const $ = id => document.getElementById(id), C = AW.clamp, I = AW.Input = {mode:'touch',mx:0,my:0,key:{},jump:0,hold:false,pts:[],draw:false,glyph:null}; const cv = $('gl'), joy = $('joy'), nub = joy.lastElementChild, cast = $('cast'), G = () => AW.Game, live = () => G().state === 'play' && !G().paused; let btn = false, jp = null, dp = null, jx = 0, jy = 0;
   const setJ = e => { const r = joy.getBoundingClientRect(); let x = (e.clientX-r.left-r.width/2)/46, y = (e.clientY-r.top-r.height/2)/46; const l = Math.hypot(x,y); if (l > 1) { x /= l; y /= l; } const d = Math.min(1,l) < .14 ? 0 : 1; jx = x*d; jy = y*d; nub.style.transform = `translate(${x*40}px,${y*40}px)`; }, endJ = () => { jp = null; jx = jy = 0; nub.style.transform = ''; };
-  let jCast = false;
-  const joyDist = e => { const r = joy.getBoundingClientRect(); return Math.hypot((e.clientX-r.left-r.width/2)/46, (e.clientY-r.top-r.height/2)/46); };
-  joy.addEventListener('pointerdown',e=>{ if (jp !== null) return; e.preventDefault(); jp = e.pointerId; try { joy.setPointerCapture(jp); } catch (x) {} if (joyDist(e) < .46 && live()) { jCast = true; jx = jy = 0; joy.classList.add('rec'); if (I.mode === 'camera' && AW.Cam.on) camOn(); else start(e); } else { jCast = false; setJ(e); } });
+  let jCast = false, jTap = 0;
+  joy.addEventListener('pointerdown',e=>{ if (jp !== null) return; e.preventDefault(); jp = e.pointerId; try { joy.setPointerCapture(jp); } catch (x) {} const now = performance.now(), dbl = (now - jTap) < 340; jTap = dbl ? 0 : now; if (dbl && live()) { jCast = true; jx = jy = 0; joy.classList.add('rec'); if (I.mode === 'camera' && AW.Cam.on) camOn(); else start(e); } else { jCast = false; setJ(e); } });
   joy.addEventListener('pointermove',e=>{ if (e.pointerId !== jp) return; if (jCast) { if (I.mode !== 'camera') move(e); } else setJ(e); });
   for (const n of ['pointerup','pointercancel','lostpointercapture']) joy.addEventListener(n,e=>{ if (e.pointerId !== jp) return; if (jCast) { jCast = false; joy.classList.remove('rec'); if (I.mode === 'camera') camOff(); else end(e); } endJ(); });
   const jb = $('jump'); jb.addEventListener('pointerdown',e=>{ e.preventDefault(); I.jump = .14; jb.classList.add('on'); }); for (const n of ['pointerup','pointercancel','pointerleave']) jb.addEventListener(n,()=>jb.classList.remove('on'));
